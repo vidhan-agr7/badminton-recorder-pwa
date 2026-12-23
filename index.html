@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Wx5uCoLJlPAA2/TEN0qP8z1kwe8tMdK0Hc5SbDiBrdk='; worker-src 'self'; manifest-src 'self'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#1559c7">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<title>Badminton match recorder</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font:15px system-ui,sans-serif;background:#eef4fd;color:#0d2a57}
+button,select,input{font:inherit;min-height:46px;border:1px solid #bfd3f2;border-radius:12px;padding:6px 10px;background:#fff;color:#0d2a57;min-width:0}
+button{font-weight:600}
+button:active{transform:scale(.96);background:#dbe8fc}
+:focus-visible{outline:3px solid #f5a400}
+#setup{max-width:480px;margin:auto;padding:0 14px 20px}
+h1{margin:0 -14px 14px;padding:22px 16px;font-size:22px;background:#1559c7;color:#fff;border-radius:0 0 20px 20px}
+p{margin:12px 0 4px;font-weight:600}
+.row{display:flex;gap:6px;margin:6px 0}
+.row>*{flex:1}
+#start{background:#1559c7;border-color:#1559c7;color:#fff;font-size:18px;min-height:56px;margin-top:10px}
+#play{position:fixed;inset:0;display:flex;flex-direction:column;padding:6px;background:#eef4fd}
+#scores{display:flex;gap:6px}
+#scores button{flex:1;line-height:1.2;border-width:2px;border-top-width:6px}
+#scores b{display:block;font-size:32px}
+.red{border-color:#d62f3a;color:#b51f2a}
+.blue{border-color:#0b2f8a;color:#0b2f8a}
+#names .on.red{background:#d62f3a;color:#fff}
+#names .on.blue{background:#0b2f8a;color:#fff}
+#msg{text-align:center;margin:5px 0;padding:6px;border-radius:10px;background:#dbe8fc;font-weight:600}
+#court{flex:1;min-height:0;width:100%;touch-action:manipulation;user-select:none}
+#fix{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+#fix button{min-height:36px;padding:2px;font-size:12px;border-radius:9px}
+#fix .on{background:#1559c7;border-color:#1559c7;color:#fff}
+#names button,#ends button{min-height:54px}
+#ends .main{background:#1559c7;border-color:#1559c7;color:#fff}
+#ends .alt{border:2px solid #1559c7;color:#1559c7}
+#tools button{min-height:38px;padding:2px;font-size:13px;background:transparent}
+textarea{width:100%;height:100px;flex:none;border-radius:10px;border:1px solid #bfd3f2}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+
+<div id="setup">
+  <h1><span style="display:inline-block;width:34px;border-radius:50%;background:#fff;color:#1559c7;text-align:center">V</span> Badminton match recorder<br><small style="font-size:13px">© 2026 Vidhan</small></h1>
+  <details><summary>When is a shot out?</summary>
+    <p>A shuttle landing on a line is in.</p>
+    <p>Singles rally: side tramlines are out, back tramline is in.</p>
+    <p>Doubles rally: the whole outer court is in.</p>
+    <p>Singles serve: long, narrow box. Side tramline out, back tramline in.</p>
+    <p>Doubles serve: short, wide box. Side tramline in, back tramline out.</p>
+    <p>Every serve goes diagonally, past the short service line.</p>
+  </details>
+  <div class="row"><input id="newName" placeholder="New player name"><button data-click="addPlayer">Add player</button></div>
+  <div class="row"><select id="old"></select><button data-click="removePlayer">Remove player</button></div>
+  <p>Match type</p><div class="row"><select id="type"><option>Singles</option><option>Doubles</option></select></div>
+  <p>Red side</p><div class="row"><select id="r0"></select><select id="r1" class="second"></select></div>
+  <p>Blue side</p><div class="row"><select id="b0"></select><select id="b1" class="second"></select></div>
+  <p>First serving side</p><div class="row"><select id="first"><option value="0">Red</option><option value="1">Blue</option></select></div>
+  <p>Points per game</p><div class="row"><select id="target"><option>21</option><option>15</option></select></div>
+  <div class="row"><button id="start" class="on" data-click="start">Start match</button></div>
+  <div class="row"><button data-click="resume">Resume last match</button></div>
+  <div class="row"><button data-click="exportCSV">Download sheet (all matches)</button></div>
+  <p>One match only</p><div class="row"><select id="which"></select><button data-click="exportCSV" data-arg="2">Download this match</button></div>
+  <p>Bring in an old sheet (CSV)</p><div class="row"><input type="file" id="file" accept=".csv,text/csv"></div>
+  <div id="oldInfo"></div>
+</div>
+
+<div id="play" hidden>
+  <div id="scores"><button id="s0" class="red" data-click="manual" data-arg="0"></button><button id="s1" class="blue" data-click="manual" data-arg="1"></button></div>
+  <p id="msg"></p>
+  <svg id="court" viewBox="-130 -130 870 1600"></svg>
+  <div id="names" class="row"></div>
+  <div id="fix"></div>
+  <div id="ends" class="row"><button class="main" data-click="finish" data-arg="true">Shot won</button><button class="alt" data-click="finish" data-arg="false">Shot failed</button><button data-click="undo">Undo</button></div>
+  <div id="tools" class="row"><button data-click="skip">Missed a shot</button><button data-click="exportCSV" data-arg="1">Save match</button><button data-click="copyCSV">Copy</button><button data-click="show" data-arg="false">Menu</button></div>
+  <textarea id="box" hidden></textarea>
+</div>
+
+<script>
+const SHOTS=["Smash","Drop","Clear","Drive","Net shot","Lift","Push","Net kill","Block"];
+const $=id=>document.getElementById(id);
+/* security: remove characters that could turn text into page code */
+function clean(key,v){return typeof v==="string"?v.replace(/[<>"`]/g,""):v}
+function cleanName(n){return String(n).replace(/[^\p{L}\p{M}\p{N} .'-]/gu,"").replace(/^[^\p{L}]+/u,"").trim().slice(0,20)}
+let players=["Player 1","Player 2","Player 3","Player 4"], matches=[], m=null, side=0, srv=0, history=[];
+
+try{
+  matches=JSON.parse(localStorage.getItem("bm"),clean)||[];
+  players=(JSON.parse(localStorage.getItem("bmPlayers"),clean)||players).map(cleanName).filter(Boolean);
+}catch(e){}
+/* matches saved by the first version had singles only */
+matches.forEach(x=>{x.players=x.players||x.names.map(n=>[n]);x.pos=x.pos||[0,0]});
+
+function save(){
+  try{localStorage.setItem("bm",JSON.stringify(matches));localStorage.setItem("bmPlayers",JSON.stringify(players))}
+  catch(e){alert("Cannot save on this browser. Download the sheet before closing.")}
+}
+
+function fillPlayers(){
+  ["r0","b0","r1","b1","old"].forEach((id,i)=>{
+    const el=$(id), was=el.value;
+    el.innerHTML="";
+    players.forEach(n=>el.add(new Option(n)));
+    if(players.includes(was))el.value=was;
+    else el.selectedIndex=Math.min(i,players.length-1)%Math.max(players.length,1);
+  });
+}
+function addPlayer(){
+  const n=cleanName($("newName").value);
+  if(!n)return;
+  if(players.some(p=>p.toLowerCase()===n.toLowerCase())){alert("This player is already added");return}
+  players.push(n);$("newName").value="";save();fillPlayers();
+}
+function removePlayer(){
+  players=players.filter(p=>p!==$("old").value);save();fillPlayers();
+}
+function showType(){
+  document.querySelectorAll(".second").forEach(el=>el.hidden=$("type").value==="Singles");
+}
+function show(playing){if(!playing)fillMatches();if(playing&&navigator.wakeLock)navigator.wakeLock.request("screen").catch(()=>{});$("setup").hidden=playing;$("play").hidden=!playing;$("box").hidden=true}
+
+function start(){
+  const d=$("type").value==="Doubles";
+  const teams=[[$("r0").value],[$("b0").value]];
+  if(d){teams[0].push($("r1").value);teams[1].push($("b1").value)}
+  const all=teams.flat();
+  if(all.some(n=>!n)||new Set(all).size!==all.length){alert("Pick a different player for every place");return}
+  m={id:matches.length+1,date:new Date().toLocaleDateString(),players:teams,names:teams.map(t=>t.join(" & ")),
+     target:+$("target").value,server:+$("first").value,pos:[0,0],game:1,score:[0,0],games:[0,0],rally:1,shots:[],ends:{},over:false};
+  matches.push(m);history=[];newRally();save();show(true);draw();
+}
+function resume(){
+  if(!matches.length){alert("No saved match yet");return}
+  m=matches[matches.length-1];history=[];newRally();show(true);draw();
+}
+
+/* doubles: even score serves from the right court, odd from the left */
+function newRally(){
+  side=m.server;srv=0;
+  if(m.players[side].length===2)srv=m.score[side]%2?1-m.pos[side]:m.pos[side];
+}
+const rallyShots=()=>m.shots.filter(q=>q.game===m.game&&q.rally===m.rally);
+const lastShot=()=>rallyShots().pop();
+function remember(){history.push(JSON.stringify({m,side,srv}))}
+function undo(){
+  if(!history.length){$("msg").textContent="Nothing to undo";return}
+  const h=JSON.parse(history.pop());
+  m=h.m;side=h.side;srv=h.srv;matches[matches.length-1]=m;save();draw();
+}
+function skip(){if(!m.over){remember();side=1-side;draw()}}
+
+/* guess the shot from where it was played and where it went */
+function guess(prev,y){
+  const depth=v=>Math.abs(v-670)<223?0:Math.abs(v-670)<447?1:2;
+  if(!prev)return depth(y)===2?"Serve long":"Serve short";
+  return [["Net shot","Push","Lift"],["Block","Drive","Lift"],["Drop","Smash","Clear"]][depth(prev.y)][depth(y)];
+}
+SHOTS.forEach(n=>{
+  const b=document.createElement("button");b.textContent=n;
+  b.onclick=()=>{const q=lastShot();if(q){remember();q.shot=n;q.guessed=false;save();draw()}};
+  $("fix").appendChild(b);
+});
+
+/* the part of the court where the shuttle may land */
+function limits(){
+  const doubles=m.players[0].length===2;
+  return {left:doubles?0:46,right:doubles?610:564,long:doubles?594:670};
+}
+/* serve: diagonal box. Even score = receiver's right court, odd = left */
+function serviceBox(){
+  const L=limits(), r=1-side, even=m.score[m.server]%2===0;
+  const screenLeft=(r===0)===even;
+  return {x1:screenLeft?L.left:305,x2:screenLeft?305:L.right,y1:r===0?670-L.long:868,y2:r===0?472:670+L.long};
+}
+/* zone is named from the receiver's side. A shuttle on the line is in */
+function zone(x,y){
+  const L=limits(), t=3;
+  if(x<L.left-t||x>L.right+t||y<-t||y>1340+t)return "Out";
+  if(Math.abs(y-670)<20)return "Net";
+  const receiver=1-side;
+  if((receiver===0)!==(y<670))return "Own side";
+  if(!rallyShots().length){
+    const b=serviceBox();
+    if(x<b.x1-t||x>b.x2+t||y<b.y1-t||y>b.y2+t)return "Out";
+  }
+  const fromNet=Math.abs(y-670);
+  const depth=fromNet<223?"Front":fromNet<447?"Mid":"Rear";
+  let col=x<203?0:x<407?1:2;
+  if(receiver===0)col=2-col;
+  return depth+" "+["Left","Centre","Right"][col];
+}
+
+$("court").onclick=e=>{
+  if(m.over)return;
+  const p=new DOMPoint(e.clientX,e.clientY).matrixTransform($("court").getScreenCTM().inverse());
+  if(p.x<-130||p.x>740||p.y<-130||p.y>1470)return;
+  const z=zone(p.x,p.y);
+  if(z==="Own side"){$("msg").textContent="Wrong half. If you missed a shot, press Missed a shot";return}
+  remember();
+  const rally=rallyShots(), who=m.players[side].length===1?0:rally.length?-1:srv;
+  m.shots.push({game:m.game,rally:m.rally,time:new Date().toLocaleTimeString(),server:m.server,score:[...m.score],
+    hitter:side,who,shot:guess(rally[rally.length-1],p.y),guessed:true,zone:z,x:Math.round(p.x),y:Math.round(p.y)});
+  if(navigator.vibrate)navigator.vibrate(30);
+  if(z==="Out"||z==="Net"){
+    const w=1-side, what=z==="Net"?"Net":rally.length?"Out":"Service fault (outside the service box)";
+    point(w,"Opponent "+z.toLowerCase());
+    $("msg").textContent=what+": point to "+m.names[w];
+  }
+  else{side=1-side;save();draw()}
+};
+
+function finish(won){
+  const q=lastShot();
+  if(m.over||!q){$("msg").textContent="Tap a shot first, or tap a score to add a point";return}
+  remember();
+  point(won?q.hitter:1-q.hitter,won?"Winner":"Opponent fault");
+}
+function manual(w){if(!m.over&&confirm("Add a point to "+m.names[w]+"?")){remember();point(w,"Not recorded")}}
+
+function point(w,reason){
+  m.ends[m.game+"-"+m.rally]={winner:w,reason};
+  /* in doubles, partners swap courts when their serving side wins */
+  if(w===m.server)m.pos[w]=1-m.pos[w];
+  m.score[w]++;m.server=w;m.rally++;
+  const s=m.score[w], o=m.score[1-w], cap=m.target===21?30:21;
+  if((s>=m.target&&s-o>=2)||s===cap){
+    m.games[w]++;
+    if(m.games[w]===2)m.over=true;
+    else{m.game++;m.score=[0,0];m.rally=1;m.pos=[0,0]}
+  }
+  newRally();save();draw();
+}
+
+function line(x1,y1,x2,y2,w=5){return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#fff" stroke-width="${w}"/>`}
+
+/* shortest start of the name that no one else in the match shares */
+function initials(name){
+  const others=m.players.flat().filter(n=>n!==name).map(n=>n.toLowerCase());
+  let k=1;
+  while(k<name.length&&others.some(n=>n.startsWith(name.slice(0,k).toLowerCase())))k++;
+  return name[0].toUpperCase()+name.slice(1,k).toLowerCase();
+}
+
+function draw(){
+  const n=m.names, q=lastShot(), name=x=>x.who<0?n[x.hitter]:m.players[x.hitter][x.who];
+  [0,1].forEach(i=>$("s"+i).innerHTML=`${n[i]}${m.server===i?" (serving)":""}<b>${m.score[i]}</b>games ${m.games[i]}`);
+  const next=m.players[side].length===1?n[side]:rallyShots().length?n[side]:m.players[side][srv]+" serves";
+  $("msg").textContent=m.over?"Match over. Download the sheet.":q?`${name(q)}: ${q.shot}. Next: ${next}`:`${next}. Tap where it lands`;
+  [...$("fix").children].forEach(b=>b.classList.toggle("on",!!q&&b.textContent===q.shot));
+  /* doubles only: optionally say which partner played the last shot */
+  $("names").innerHTML="";
+  if(q&&m.players[q.hitter].length===2)m.players[q.hitter].forEach((p,i)=>{
+    const b=document.createElement("button");b.textContent=p;
+    b.className=(q.hitter?"blue":"red")+(q.who===i?" on":"");
+    b.onclick=()=>{remember();lastShot().who=i;save();draw()};
+    $("names").appendChild(b);
+  });
+
+  const L=limits();
+  let s='<rect x="-130" y="-130" width="870" height="1600" rx="30" fill="#c9d8f0"/>';
+  s+='<rect width="610" height="1340" fill="#4a8ce0" stroke="#fff" stroke-width="6"/>';
+  if(L.left)s+='<rect x="3" y="3" width="40" height="1334" fill="#8fa9d4"/><rect x="567" y="3" width="40" height="1334" fill="#8fa9d4"/>';
+  if(!m.over&&!q){const b=serviceBox();s+=`<rect x="${b.x1}" y="${b.y1}" width="${b.x2-b.x1}" height="${b.y2-b.y1}" fill="#ffd84a" opacity=".55"/>`}
+  const text=(x,y,t,size,turn=0)=>`<text x="${x}" y="${y}" transform="rotate(${turn} ${x} ${y})" fill="#0d2a57" font-size="${size}" font-weight="700" text-anchor="middle">${t}</text>`;
+  s+=text(305,-50,"OUT",55)+text(305,1420,"OUT",55)+text(-60,400,"OUT",55,-90)+text(670,940,"OUT",55,90);
+  s+=`<circle cx="650" cy="1405" r="48" fill="#1559c7"/><text x="650" y="1425" fill="#fff" font-size="60" font-weight="800" text-anchor="middle">V</text>`;
+  s+=text(-60,1000,"© 2026 Vidhan",48,-90);
+  s+=line(46,0,46,1340)+line(564,0,564,1340);
+  [76,472,868,1264].forEach(y=>s+=line(0,y,610,y));
+  s+=line(305,0,305,472)+line(305,868,305,1340)+line(-20,670,630,670,16)+`<line x1="-20" y1="670" x2="630" y2="670" stroke="#0d2a57" stroke-width="5" stroke-dasharray="14 10"/>`;
+  m.shots.filter(q=>q.game===m.game&&q.rally===m.rally).forEach((q,i)=>{
+    s+=`<circle cx="${q.x}" cy="${q.y}" r="28" fill="${q.hitter?"#0b2f8a":"#d62f3a"}" stroke="#fff" stroke-width="4"/><text x="${q.x}" y="${q.y+11}" fill="#fff" font-size="32" text-anchor="middle">${i+1}</text>`;
+  });
+  /* player badges: yellow ring = serving or next to play */
+  const serving=!rallyShots().length, even=m.score[m.server]%2===0;
+  m.players.forEach((team,t)=>team.forEach((name,i)=>{
+    let right=team.length===2?i===m.pos[t]:even;
+    let x=(t===0)===right?170:440;
+    if(team.length===1&&!serving)x=305;
+    const y=t===0?370:970;
+    let active=!m.over&&t===side;
+    if(team.length===2&&serving)active=active&&i===srv;
+    const label=initials(name);
+    s+=`<g opacity="${active?1:.7}"><circle cx="${x}" cy="${y}" r="62" fill="${t?"#0b2f8a":"#d62f3a"}" stroke="${active?"#ffd84a":"#fff"}" stroke-width="${active?16:4}"/><text x="${x}" y="${y+18}" fill="#fff" font-size="${label.length>3?34:50}" font-weight="800" text-anchor="middle">${label}</text></g>`;
+    if(active&&serving)s+=`<text x="${x}" y="${y+115}" fill="#fff" font-size="40" font-weight="700" text-anchor="middle">serves</text>`;
+  }));
+  $("court").innerHTML=s;
+}
+
+/* rows brought in from older sheets; kept for download, cannot be resumed */
+let oldRows=[];
+try{oldRows=JSON.parse(localStorage.getItem("bmOld"),clean)||[]}catch(e){}
+function showOld(){$("oldInfo").textContent=oldRows.length?oldRows.length+" old rows saved. They are added to your next download.":""}
+
+function parseCSV(text){
+  const rows=[];let row=[],v="",quoted=false;
+  text=text.replace(/^\ufeff/,"");
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(quoted){
+      if(c==='"'&&text[i+1]==='"'){v+='"';i++}
+      else if(c==='"')quoted=false;
+      else v+=c;
+    }else if(c==='"')quoted=true;
+    else if(c===","){row.push(v);v=""}
+    else if(c==="\n"){row.push(v);rows.push(row);row=[];v=""}
+    else if(c!=="\r")v+=c;
+  }
+  if(v||row.length){row.push(v);rows.push(row)}
+  return rows;
+}
+const sameAs=r=>JSON.stringify(r.slice(1).map(String));
+
+async function importCSV(){
+  const f=$("file").files[0];
+  if(!f)return;
+  const rows=parseCSV(await f.text()), head=rows.shift()||[];
+  if(!head.includes("Match")||!head.includes("Hitter")){alert("This is not a sheet from this app");return}
+  const names=csv().split("\n")[0].split(",");
+  const seen=new Set(oldRows.map(sameAs));
+  let added=0;
+  rows.filter(r=>r.length>1).forEach(r=>{
+    const row=names.map(n=>{
+      let v=clean("",r[head.indexOf(n)]??"");
+      if(n==="Type"&&!v)v="Singles";
+      return /^-?\d+$/.test(v)?Number(v):v;
+    });
+    if(!seen.has(sameAs(row))){seen.add(sameAs(row));oldRows.push(row);added++}
+  });
+  try{localStorage.setItem("bmOld",JSON.stringify(oldRows))}catch(e){alert("Could not save the old sheet");return}
+  $("file").value="";showOld();alert(added+" rows added");
+}
+
+function csv(one){
+  const rows=[["Match","Date","Type","Red","Blue","Game","Rally","Shot no","Time","Server","Red score","Blue score","Hitter","Colour","Shot","Landing zone","x","y","Rally winner","How it ended","Shot guessed"]];
+  (one?[one]:matches).forEach(mt=>{
+    const info=[mt.id,mt.date,mt.players[0].length===2?"Doubles":"Singles",mt.names[0],mt.names[1]];
+    const count={}, server={};
+    mt.shots.forEach(q=>{
+      const key=q.game+"-"+q.rally, end=mt.ends[key], name=q.who<0?"Not set":mt.players[q.hitter][q.who||0];
+      count[key]=(count[key]||0)+1;
+      if(count[key]===1)server[key]=name;
+      rows.push([...info,q.game,q.rally,count[key],q.time,server[key],q.score[0],q.score[1],
+        name,q.hitter?"Blue":"Red",q.shot,q.zone,q.x,q.y,end?mt.names[end.winner]:"",end?end.reason:"",q.guessed?"Yes":"No"]);
+    });
+    /* points given without any tapped shot */
+    Object.keys(mt.ends).filter(k=>!count[k]).forEach(k=>{
+      const [g,r]=k.split("-"), end=mt.ends[k];
+      rows.push([...info,g,r,"","","","","","","","","","","",mt.names[end.winner],end.reason,""]);
+    });
+  });
+  /* old rows come first; new matches are numbered after them */
+  const head=rows.shift(), seen=new Set(oldRows.map(sameAs));
+  const last=Math.max(0,...oldRows.map(r=>Number(r[0])||0));
+  const fresh=rows.filter(r=>one||!seen.has(sameAs(r))).map(r=>[r[0]+last,...r.slice(1)]);
+  rows.splice(0,rows.length,head,...(one?[]:oldRows),...fresh);
+  /* a text cell must never run as a spreadsheet formula */
+  const cell=v=>{
+    let t=String(v??"");
+    if(typeof v==="string"&&/^[=+\-@\t\r]/.test(t))t="'"+t;
+    return /[",\r\n]/.test(t)?'"'+t.replace(/"/g,'""')+'"':t;
+  };
+  return rows.map(r=>r.map(cell).join(",")).join("\n");
+}
+
+/* newest match is listed first */
+function fillMatches(){
+  $("which").innerHTML="";
+  matches.map((x,i)=>new Option(`${x.id}. ${x.names[0]} v ${x.names[1]}, ${x.date}`,i)).reverse().forEach(o=>$("which").add(o));
+}
+function exportCSV(pick){
+  const one=pick===1?m:pick===2?matches[$("which").value]:undefined;
+  if(pick===2&&!one){alert("No saved match yet");return}
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([csv(one)],{type:"text/csv"}));
+  a.download="badminton_"+Date.now()+".csv";
+  document.body.appendChild(a);a.click();a.remove();
+}
+function copyCSV(){$("box").hidden=false;$("box").value=csv();$("box").select();document.execCommand("copy");$("msg").textContent="Data copied"}
+
+const actions={addPlayer,removePlayer,start,resume,exportCSV,manual,finish,undo,skip,copyCSV,show};
+document.querySelectorAll("[data-click]").forEach(el=>el.addEventListener("click",()=>
+  actions[el.dataset.click](el.dataset.arg===undefined?undefined:JSON.parse(el.dataset.arg))));
+$("type").addEventListener("change",showType);
+fillPlayers();showType();showOld();fillMatches();
+$("file").addEventListener("change",importCSV);
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+</script>
+</body>
+</html>
